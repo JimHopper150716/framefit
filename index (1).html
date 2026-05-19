@@ -1,0 +1,1080 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FrameFit — Batch Image Padder</title>
+
+  <!-- JSZip for ZIP downloads -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+
+  <style>
+    /* ─── Design Tokens ─────────────────────────────────────────────────── */
+    :root {
+      --bg-base:       #0f0f0f;
+      --bg-surface:    #181818;
+      --bg-card:       #1e1e1e;
+      --bg-card-hover: #242424;
+      --border:        #2e2e2e;
+      --border-bright: #3e3e3e;
+
+      --amber:         #f5a623;
+      --amber-dim:     #b87a18;
+      --amber-glow:    rgba(245,166,35,0.12);
+
+      --text-primary:  #f0ede8;
+      --text-secondary:#9a9490;
+      --text-muted:    #5a5652;
+
+      --font-ui:       'DM Mono', 'Courier New', monospace;
+      --font-display:  'DM Sans', sans-serif;
+
+      --radius-sm: 4px;
+      --radius-md: 8px;
+      --radius-lg: 12px;
+
+      --transition: 150ms ease;
+    }
+
+    /* ─── Google Fonts ──────────────────────────────────────────────────── */
+    @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=DM+Sans:wght@300;400;500;600&display=swap');
+
+    /* ─── Reset & Base ──────────────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html { font-size: 14px; }
+
+    body {
+      background: var(--bg-base);
+      color: var(--text-primary);
+      font-family: var(--font-display);
+      min-height: 100vh;
+      line-height: 1.6;
+      /* subtle grid texture */
+      background-image:
+        linear-gradient(var(--border) 1px, transparent 1px),
+        linear-gradient(90deg, var(--border) 1px, transparent 1px);
+      background-size: 40px 40px;
+      background-position: -1px -1px;
+    }
+
+    /* ─── Layout ────────────────────────────────────────────────────────── */
+    .app-wrapper {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 0 20px 60px;
+    }
+
+    /* ─── Header ────────────────────────────────────────────────────────── */
+    .header {
+      padding: 32px 0 28px;
+      display: flex;
+      align-items: baseline;
+      gap: 16px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 32px;
+    }
+
+    .header-logo {
+      font-family: var(--font-ui);
+      font-size: 1.5rem;
+      font-weight: 500;
+      letter-spacing: -0.03em;
+      color: var(--amber);
+    }
+
+    .header-logo span {
+      color: var(--text-muted);
+      font-weight: 300;
+    }
+
+    .header-tagline {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      font-family: var(--font-ui);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    /* ─── Controls Panel ────────────────────────────────────────────────── */
+    .controls-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 16px 20px;
+      margin-bottom: 24px;
+    }
+
+    .control-group {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .control-label {
+      font-family: var(--font-ui);
+      font-size: 0.68rem;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+
+    /* Select */
+    select {
+      appearance: none;
+      background: var(--bg-card);
+      border: 1px solid var(--border-bright);
+      border-radius: var(--radius-sm);
+      color: var(--text-primary);
+      font-family: var(--font-ui);
+      font-size: 0.85rem;
+      padding: 7px 32px 7px 12px;
+      cursor: pointer;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%239a9490' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 10px center;
+      transition: border-color var(--transition);
+    }
+
+    select:hover, select:focus {
+      border-color: var(--amber);
+      outline: none;
+    }
+
+    /* Radio toggle pill */
+    .color-toggle {
+      display: flex;
+      gap: 0;
+      border: 1px solid var(--border-bright);
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+    }
+
+    .color-toggle input[type="radio"] { display: none; }
+
+    .color-toggle label {
+      font-family: var(--font-ui);
+      font-size: 0.82rem;
+      padding: 7px 16px;
+      cursor: pointer;
+      background: var(--bg-card);
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      transition: background var(--transition), color var(--transition);
+      user-select: none;
+    }
+
+    .color-toggle label:not(:last-child) {
+      border-right: 1px solid var(--border-bright);
+    }
+
+    .color-toggle input[type="radio"]:checked + label {
+      background: var(--amber);
+      color: #0f0f0f;
+      font-weight: 500;
+    }
+
+    .swatch {
+      width: 12px;
+      height: 12px;
+      border-radius: 2px;
+      border: 1px solid rgba(255,255,255,0.15);
+      flex-shrink: 0;
+    }
+
+    .swatch.black { background: #000; }
+    .swatch.white { background: #fff; }
+
+    /* Global actions (pushed to end) */
+    .controls-actions {
+      margin-left: auto;
+      display: flex;
+      gap: 10px;
+      align-items: flex-end;
+    }
+
+    .btn {
+      font-family: var(--font-ui);
+      font-size: 0.8rem;
+      font-weight: 500;
+      letter-spacing: 0.05em;
+      padding: 8px 18px;
+      border-radius: var(--radius-sm);
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: all var(--transition);
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      white-space: nowrap;
+    }
+
+    .btn-primary {
+      background: var(--amber);
+      color: #0f0f0f;
+      border-color: var(--amber);
+    }
+
+    .btn-primary:hover {
+      background: #ffb83d;
+      border-color: #ffb83d;
+    }
+
+    .btn-primary:disabled {
+      background: var(--bg-card);
+      border-color: var(--border);
+      color: var(--text-muted);
+      cursor: not-allowed;
+    }
+
+    .btn-outline {
+      background: transparent;
+      color: var(--text-secondary);
+      border-color: var(--border-bright);
+    }
+
+    .btn-outline:hover {
+      border-color: var(--amber);
+      color: var(--amber);
+    }
+
+    /* ─── Drop Zone ─────────────────────────────────────────────────────── */
+    .drop-zone {
+      border: 2px dashed var(--border-bright);
+      border-radius: var(--radius-lg);
+      padding: 48px 24px;
+      text-align: center;
+      cursor: pointer;
+      transition: all var(--transition);
+      background: var(--bg-surface);
+      position: relative;
+      margin-bottom: 32px;
+    }
+
+    .drop-zone:hover,
+    .drop-zone.drag-active {
+      border-color: var(--amber);
+      background: var(--amber-glow);
+    }
+
+    .drop-zone input[type="file"] {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      cursor: pointer;
+      width: 100%;
+    }
+
+    .drop-icon {
+      font-size: 2.2rem;
+      margin-bottom: 12px;
+      display: block;
+    }
+
+    .drop-title {
+      font-size: 1.05rem;
+      font-weight: 500;
+      color: var(--text-primary);
+      margin-bottom: 6px;
+    }
+
+    .drop-sub {
+      font-family: var(--font-ui);
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      letter-spacing: 0.05em;
+    }
+
+    /* ─── Gallery Grid ──────────────────────────────────────────────────── */
+    .gallery-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 16px;
+    }
+
+    .gallery-title {
+      font-family: var(--font-ui);
+      font-size: 0.72rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+
+    .gallery-count {
+      font-family: var(--font-ui);
+      font-size: 0.72rem;
+      color: var(--amber);
+      letter-spacing: 0.05em;
+    }
+
+    .gallery-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+      gap: 14px;
+    }
+
+    /* ─── Image Card ────────────────────────────────────────────────────── */
+    .img-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      transition: border-color var(--transition), transform var(--transition);
+      animation: cardIn 200ms ease both;
+    }
+
+    @keyframes cardIn {
+      from { opacity: 0; transform: translateY(10px) scale(0.97); }
+      to   { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    .img-card:hover {
+      border-color: var(--border-bright);
+      transform: translateY(-2px);
+    }
+
+    .img-card.error {
+      border-color: #c0392b;
+    }
+
+    /* Thumbnail area — fixed 16:9 display ratio for the preview */
+    .card-thumb {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 4/3;
+      background: var(--bg-base);
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .card-thumb img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+    }
+
+    /* Spinner */
+    .card-spinner {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .spinner-ring {
+      width: 32px;
+      height: 32px;
+      border: 2px solid var(--border-bright);
+      border-top-color: var(--amber);
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .spinner-label {
+      font-family: var(--font-ui);
+      font-size: 0.68rem;
+      color: var(--text-muted);
+      letter-spacing: 0.08em;
+    }
+
+    /* Error state */
+    .card-error {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      padding: 12px;
+    }
+
+    .card-error-icon { font-size: 1.6rem; }
+
+    .card-error-text {
+      font-family: var(--font-ui);
+      font-size: 0.7rem;
+      color: #e74c3c;
+      text-align: center;
+      letter-spacing: 0.04em;
+    }
+
+    /* Card body */
+    .card-body {
+      padding: 10px 12px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      flex: 1;
+    }
+
+    .card-name {
+      font-size: 0.78rem;
+      font-weight: 500;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .card-meta {
+      font-family: var(--font-ui);
+      font-size: 0.68rem;
+      color: var(--text-muted);
+      display: flex;
+      gap: 8px;
+    }
+
+    .card-actions {
+      margin-top: 6px;
+      display: flex;
+      gap: 7px;
+    }
+
+    .btn-download {
+      flex: 1;
+      font-family: var(--font-ui);
+      font-size: 0.75rem;
+      font-weight: 500;
+      padding: 6px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--amber-dim);
+      background: var(--amber-glow);
+      color: var(--amber);
+      cursor: pointer;
+      transition: all var(--transition);
+      text-align: center;
+      text-decoration: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    .btn-download:hover {
+      background: var(--amber);
+      color: #0f0f0f;
+    }
+
+    .btn-remove {
+      font-size: 0.75rem;
+      padding: 6px 8px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-bright);
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+      transition: all var(--transition);
+    }
+
+    .btn-remove:hover {
+      border-color: #c0392b;
+      color: #e74c3c;
+    }
+
+    /* ─── Empty State ───────────────────────────────────────────────────── */
+    .empty-state {
+      text-align: center;
+      padding: 48px 24px;
+      color: var(--text-muted);
+      font-family: var(--font-ui);
+      font-size: 0.8rem;
+      letter-spacing: 0.06em;
+      display: none;
+    }
+
+    .gallery-grid:empty + .empty-state { display: block; }
+
+    /* ─── Status bar ────────────────────────────────────────────────────── */
+    .status-bar {
+      margin-top: 28px;
+      padding: 10px 16px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      font-family: var(--font-ui);
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 38px;
+    }
+
+    .status-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--text-muted);
+      flex-shrink: 0;
+    }
+
+    .status-dot.active {
+      background: var(--amber);
+      box-shadow: 0 0 6px var(--amber);
+      animation: pulse 1.2s ease infinite;
+    }
+
+    .status-dot.success { background: #2ecc71; }
+    .status-dot.error   { background: #e74c3c; }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50%       { opacity: 0.4; }
+    }
+
+    /* ─── Responsive ────────────────────────────────────────────────────── */
+    @media (max-width: 640px) {
+      .controls-bar { flex-direction: column; align-items: flex-start; }
+      .controls-actions { margin-left: 0; width: 100%; }
+      .controls-actions .btn { flex: 1; justify-content: center; }
+      .gallery-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+      .header { flex-direction: column; gap: 4px; }
+    }
+  </style>
+</head>
+<body>
+<div class="app-wrapper">
+
+  <!-- Header -->
+  <header class="header">
+    <div class="header-logo">Frame<span>Fit</span></div>
+    <div class="header-tagline">Batch Image Padder &amp; Aspect Ratio Fixer</div>
+  </header>
+
+  <!-- Controls -->
+  <div class="controls-bar">
+
+    <!-- Aspect Ratio -->
+    <div class="control-group">
+      <span class="control-label">Aspect Ratio</span>
+      <select id="aspectRatio">
+        <option value="1:1">1:1 — Square</option>
+        <option value="16:9" selected>16:9 — Landscape</option>
+        <option value="9:16">9:16 — Portrait</option>
+        <option value="4:5">4:5 — Instagram</option>
+        <option value="3:4">3:4 — Vertical</option>
+      </select>
+    </div>
+
+    <!-- Padding Color -->
+    <div class="control-group">
+      <span class="control-label">Padding Color</span>
+      <div class="color-toggle">
+        <input type="radio" name="padColor" id="padBlack" value="black" checked />
+        <label for="padBlack"><span class="swatch black"></span>Black</label>
+        <input type="radio" name="padColor" id="padWhite" value="white" />
+        <label for="padWhite"><span class="swatch white"></span>White</label>
+      </div>
+    </div>
+
+    <!-- Reprocess & Download All -->
+    <div class="controls-actions">
+      <button class="btn btn-outline" id="btnReprocess" disabled>
+        &#8635; Reprocess All
+      </button>
+      <button class="btn btn-primary" id="btnDownloadAll" disabled>
+        &#8595; Download All (ZIP)
+      </button>
+    </div>
+
+  </div>
+
+  <!-- Drop Zone -->
+  <div class="drop-zone" id="dropZone">
+    <input type="file" id="fileInput" multiple accept="image/*" />
+    <span class="drop-icon">&#128247;</span>
+    <div class="drop-title">Drop images here or click to browse</div>
+    <div class="drop-sub">JPEG &middot; PNG &middot; GIF &middot; WEBP &middot; BMP &mdash; any quantity</div>
+  </div>
+
+  <!-- Gallery -->
+  <div class="gallery-header" id="galleryHeader" style="display:none;">
+    <span class="gallery-title">Processed Output</span>
+    <span class="gallery-count" id="galleryCount">0 images</span>
+  </div>
+
+  <div class="gallery-grid" id="galleryGrid"></div>
+  <div class="empty-state">No images loaded yet. Upload some files above.</div>
+
+  <!-- Status Bar -->
+  <div class="status-bar" id="statusBar">
+    <span class="status-dot" id="statusDot"></span>
+    <span id="statusText">Ready. Upload images to begin.</span>
+  </div>
+
+</div><!-- /app-wrapper -->
+
+<script>
+  /* =====================================================================
+   * FrameFit — Batch Image Aspect-Ratio Padder
+   * All processing via HTML5 Canvas API, runs 100% client-side.
+   * ===================================================================== */
+
+  // ── State ──────────────────────────────────────────────────────────────
+  /**
+   * Map of card id -> { file, objectURL, outputBlob, outputURL, canvas }
+   * Keyed by a unique ID string assigned per upload.
+   */
+  const imageMap = new Map();
+  let cardCounter = 0;
+
+  // ── DOM References ─────────────────────────────────────────────────────
+  const fileInput        = document.getElementById('fileInput');
+  const dropZone         = document.getElementById('dropZone');
+  const galleryGrid      = document.getElementById('galleryGrid');
+  const galleryHeader    = document.getElementById('galleryHeader');
+  const galleryCount     = document.getElementById('galleryCount');
+  const btnDownloadAll   = document.getElementById('btnDownloadAll');
+  const btnReprocess     = document.getElementById('btnReprocess');
+  const statusDot        = document.getElementById('statusDot');
+  const statusText       = document.getElementById('statusText');
+
+  // ── Helpers ────────────────────────────────────────────────────────────
+
+  /** Read aspect ratio string "16:9" -> { w: 16, h: 9 } */
+  function parseRatio(str) {
+    const [w, h] = str.split(':').map(Number);
+    return { w, h };
+  }
+
+  /** Current user selections */
+  function getSelectedRatio() {
+    return document.getElementById('aspectRatio').value;
+  }
+
+  function getSelectedColor() {
+    return document.querySelector('input[name="padColor"]:checked').value;
+  }
+
+  /** Update the status bar */
+  function setStatus(msg, state = 'idle') {
+    statusText.textContent = msg;
+    statusDot.className = 'status-dot';
+    if (state === 'active')  statusDot.classList.add('active');
+    if (state === 'success') statusDot.classList.add('success');
+    if (state === 'error')   statusDot.classList.add('error');
+  }
+
+  /** Format bytes as KB / MB */
+  function fmtSize(bytes) {
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1048576) return (bytes / 1024).toFixed(0) + ' KB';
+    return (bytes / 1048576).toFixed(1) + ' MB';
+  }
+
+  /** Update gallery count label */
+  function updateCount() {
+    const n = imageMap.size;
+    galleryCount.textContent = n + ' image' + (n !== 1 ? 's' : '');
+    galleryHeader.style.display = n > 0 ? 'flex' : 'none';
+    btnDownloadAll.disabled = n === 0;
+    btnReprocess.disabled   = n === 0;
+  }
+
+  // ── Canvas Processing ──────────────────────────────────────────────────
+
+  /**
+   * Process one File into a padded/fitted canvas output.
+   * Returns a Promise<Blob> of the output PNG.
+   *
+   * Algorithm:
+   *  1. Load file as an HTMLImageElement.
+   *  2. Given target ratio (rW:rH), compute output canvas dimensions
+   *     that contain the image without stretching or cropping.
+   *  3. Fill canvas background with padding color.
+   *  4. Draw image centered on canvas.
+   *  5. Export canvas as PNG blob.
+   */
+  function processImage(file, ratioStr, padColor) {
+    return new Promise((resolve, reject) => {
+
+      // Validate type early
+      if (!file.type.startsWith('image/')) {
+        return reject(new Error('Not an image file: ' + file.name));
+      }
+
+      const reader = new FileReader();
+
+      reader.onerror = () => reject(new Error('Could not read file: ' + file.name));
+
+      reader.onload = (e) => {
+        const img = new Image();
+
+        img.onerror = () => reject(new Error('Could not decode image: ' + file.name));
+
+        img.onload = () => {
+          const srcW = img.naturalWidth;
+          const srcH = img.naturalHeight;
+          const { w: rW, h: rH } = parseRatio(ratioStr);
+
+          /*
+           * Determine output canvas size.
+           * The output canvas shares the target aspect ratio.
+           * We scale the canvas so the image fits entirely inside,
+           * adding bars on the shorter axis.
+           *
+           * Strategy:
+           *   - Try fitting by width:  canvasW = srcW, canvasH = srcW * rH/rW
+           *     If canvasH >= srcH, the image fits in height too -> use this.
+           *   - Otherwise fit by height: canvasH = srcH, canvasW = srcH * rW/rH
+           */
+          let canvasW, canvasH;
+          const targetRatio = rW / rH;
+          const srcRatio    = srcW / srcH;
+
+          if (srcRatio > targetRatio) {
+            // Image is wider than target: add bars on top/bottom (letterbox)
+            canvasW = srcW;
+            canvasH = Math.round(srcW / targetRatio);
+          } else {
+            // Image is taller (or equal): add bars on left/right (pillarbox)
+            canvasH = srcH;
+            canvasW = Math.round(srcH * targetRatio);
+          }
+
+          // Centered draw offset
+          const dx = Math.round((canvasW - srcW) / 2);
+          const dy = Math.round((canvasH - srcH) / 2);
+
+          // Create off-screen canvas
+          const canvas = document.createElement('canvas');
+          canvas.width  = canvasW;
+          canvas.height = canvasH;
+          const ctx = canvas.getContext('2d');
+
+          // 1. Fill background with chosen padding color
+          ctx.fillStyle = padColor === 'white' ? '#ffffff' : '#000000';
+          ctx.fillRect(0, 0, canvasW, canvasH);
+
+          // 2. Draw original image centered
+          ctx.drawImage(img, dx, dy, srcW, srcH);
+
+          // 3. Export as Blob
+          canvas.toBlob((blob) => {
+            if (!blob) return reject(new Error('Canvas export failed for: ' + file.name));
+            resolve({ blob, canvasW, canvasH });
+          }, 'image/png');
+        };
+
+        img.src = e.target.result;
+      };
+
+      reader.readAsDataURL(file);
+    });
+  }
+
+  // ── Card Lifecycle ─────────────────────────────────────────────────────
+
+  /** Create a gallery card in "loading" state and return its id */
+  function createCard(file) {
+    const id = 'card-' + (++cardCounter);
+    const div = document.createElement('div');
+    div.className = 'img-card';
+    div.id = id;
+    div.innerHTML = `
+      <div class="card-thumb" id="${id}-thumb">
+        <div class="card-spinner">
+          <div class="spinner-ring"></div>
+          <span class="spinner-label">Processing…</span>
+        </div>
+      </div>
+      <div class="card-body">
+        <div class="card-name" title="${escHtml(file.name)}">${escHtml(truncName(file.name))}</div>
+        <div class="card-meta">
+          <span id="${id}-size">${fmtSize(file.size)}</span>
+          <span id="${id}-dims">—</span>
+        </div>
+        <div class="card-actions" id="${id}-actions" style="display:none;"></div>
+      </div>
+    `;
+    galleryGrid.appendChild(div);
+    return id;
+  }
+
+  /** Update a card to "ready" state once processing is done */
+  function resolveCard(id, blob, outputURL, canvasW, canvasH, file) {
+    const thumb   = document.getElementById(id + '-thumb');
+    const dims    = document.getElementById(id + '-dims');
+    const actions = document.getElementById(id + '-actions');
+
+    // Show processed image thumbnail
+    thumb.innerHTML = `<img src="${outputURL}" alt="Processed" loading="lazy" />`;
+
+    // Update meta dimensions
+    dims.textContent = canvasW + 'x' + canvasH;
+
+    // Build download + remove buttons
+    const baseName = file.name.replace(/\.[^/.]+$/, '');
+    const a = document.createElement('a');
+    a.className  = 'btn-download';
+    a.href       = outputURL;
+    a.download   = baseName + '_padded.png';
+    a.innerHTML  = '&#8595; Download';
+
+    const rmBtn = document.createElement('button');
+    rmBtn.className = 'btn-remove';
+    rmBtn.title     = 'Remove';
+    rmBtn.innerHTML = '&#10005;';
+    rmBtn.addEventListener('click', () => removeCard(id));
+
+    actions.appendChild(a);
+    actions.appendChild(rmBtn);
+    actions.style.display = 'flex';
+  }
+
+  /** Update a card to "error" state */
+  function errorCard(id, errMsg) {
+    const thumb = document.getElementById(id + '-thumb');
+    if (thumb) {
+      thumb.innerHTML = `
+        <div class="card-error">
+          <span class="card-error-icon">&#9888;</span>
+          <span class="card-error-text">${escHtml(errMsg)}</span>
+        </div>`;
+    }
+    document.getElementById(id)?.classList.add('error');
+  }
+
+  /** Remove a card and clean up */
+  function removeCard(id) {
+    const data = imageMap.get(id);
+    if (data) {
+      if (data.outputURL) URL.revokeObjectURL(data.outputURL);
+    }
+    imageMap.delete(id);
+    document.getElementById(id)?.remove();
+    updateCount();
+    setStatus('Image removed. ' + imageMap.size + ' remaining.', 'idle');
+  }
+
+  // ── Main Ingestion ─────────────────────────────────────────────────────
+
+  /** Ingest an array of File objects */
+  async function ingestFiles(files) {
+    if (!files.length) return;
+
+    const ratio    = getSelectedRatio();
+    const padColor = getSelectedColor();
+    const total    = files.length;
+    let done = 0, errors = 0;
+
+    setStatus(`Processing ${total} image${total > 1 ? 's' : ''}…`, 'active');
+
+    // Process concurrently (browser handles parallel canvas ops fine)
+    const tasks = Array.from(files).map(async (file) => {
+      const id = createCard(file);
+      imageMap.set(id, { file, outputURL: null, blob: null });
+      updateCount();
+
+      try {
+        const { blob, canvasW, canvasH } = await processImage(file, ratio, padColor);
+        const outputURL = URL.createObjectURL(blob);
+
+        // Store in map
+        imageMap.set(id, { file, outputURL, blob, canvasW, canvasH });
+
+        resolveCard(id, blob, outputURL, canvasW, canvasH, file);
+        done++;
+      } catch (err) {
+        errorCard(id, err.message || 'Processing failed');
+        errors++;
+        console.error('[FrameFit]', err);
+      }
+
+      // Live status update
+      const progress = done + errors;
+      setStatus(
+        `Processing… ${progress}/${total} complete` +
+        (errors > 0 ? ` (${errors} error${errors > 1 ? 's' : ''})` : ''),
+        progress < total ? 'active' : (errors > 0 ? 'error' : 'success')
+      );
+    });
+
+    await Promise.all(tasks);
+
+    // Final status
+    if (errors === 0) {
+      setStatus(`Done. ${done} image${done > 1 ? 's' : ''} processed successfully.`, 'success');
+    } else {
+      setStatus(`Completed with ${errors} error${errors > 1 ? 's' : ''}. ${done} succeeded.`, 'error');
+    }
+
+    updateCount();
+  }
+
+  // ── Reprocess All ──────────────────────────────────────────────────────
+
+  /** Reprocess all existing images with new ratio/color settings */
+  async function reprocessAll() {
+    if (!imageMap.size) return;
+
+    const ratio    = getSelectedRatio();
+    const padColor = getSelectedColor();
+    const ids      = Array.from(imageMap.keys());
+    let done = 0;
+
+    setStatus(`Reprocessing ${ids.length} image${ids.length > 1 ? 's' : ''}…`, 'active');
+
+    // Reset each card to loading state
+    ids.forEach(id => {
+      const data = imageMap.get(id);
+      if (!data) return;
+      if (data.outputURL) URL.revokeObjectURL(data.outputURL);
+      imageMap.set(id, { ...data, outputURL: null, blob: null });
+
+      const thumb   = document.getElementById(id + '-thumb');
+      const actions = document.getElementById(id + '-actions');
+      if (thumb) {
+        thumb.innerHTML = `
+          <div class="card-spinner">
+            <div class="spinner-ring"></div>
+            <span class="spinner-label">Reprocessing…</span>
+          </div>`;
+      }
+      if (actions) actions.style.display = 'none';
+    });
+
+    const tasks = ids.map(async (id) => {
+      const data = imageMap.get(id);
+      if (!data || !data.file) return;
+
+      try {
+        const { blob, canvasW, canvasH } = await processImage(data.file, ratio, padColor);
+        const outputURL = URL.createObjectURL(blob);
+        imageMap.set(id, { ...data, outputURL, blob, canvasW, canvasH });
+
+        // Rebuild the card actions
+        const actions = document.getElementById(id + '-actions');
+        if (actions) {
+          actions.innerHTML = '';
+          actions.style.display = 'none';
+        }
+
+        resolveCard(id, blob, outputURL, canvasW, canvasH, data.file);
+        done++;
+      } catch (err) {
+        errorCard(id, err.message);
+        console.error('[FrameFit] reprocess error', err);
+      }
+    });
+
+    await Promise.all(tasks);
+    setStatus(`Reprocessed ${done} image${done > 1 ? 's' : ''}.`, 'success');
+  }
+
+  // ── Download All as ZIP ────────────────────────────────────────────────
+
+  async function downloadAllZIP() {
+    const entries = Array.from(imageMap.values()).filter(d => d.blob);
+    if (!entries.length) {
+      setStatus('No processed images available to download.', 'error');
+      return;
+    }
+
+    setStatus('Building ZIP archive…', 'active');
+    btnDownloadAll.disabled = true;
+
+    try {
+      const zip = new JSZip();
+      const folder = zip.folder('FrameFit_Output');
+
+      entries.forEach(({ file, blob }) => {
+        const baseName  = file.name.replace(/\.[^/.]+$/, '');
+        const zipName   = baseName + '_padded.png';
+        folder.file(zipName, blob);
+      });
+
+      const zipBlob = await zip.generateAsync({
+        type: 'blob',
+        compression: 'DEFLATE',
+        compressionOptions: { level: 6 }
+      }, (meta) => {
+        setStatus(`Building ZIP… ${meta.percent.toFixed(0)}%`, 'active');
+      });
+
+      // Trigger download
+      const url = URL.createObjectURL(zipBlob);
+      const a   = document.createElement('a');
+      a.href     = url;
+      a.download = 'FrameFit_Output.zip';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+
+      setStatus(`ZIP downloaded (${entries.length} images, ${fmtSize(zipBlob.size)}).`, 'success');
+    } catch (err) {
+      setStatus('ZIP creation failed: ' + err.message, 'error');
+      console.error('[FrameFit] ZIP error', err);
+    }
+
+    btnDownloadAll.disabled = false;
+  }
+
+  // ── Event Listeners ────────────────────────────────────────────────────
+
+  // File input change
+  fileInput.addEventListener('change', (e) => {
+    const files = Array.from(e.target.files);
+    if (files.length) ingestFiles(files);
+    fileInput.value = ''; // reset so same files can be re-added
+  });
+
+  // Drag-and-drop
+  dropZone.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    dropZone.classList.add('drag-active');
+  });
+
+  dropZone.addEventListener('dragleave', () => {
+    dropZone.classList.remove('drag-active');
+  });
+
+  dropZone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dropZone.classList.remove('drag-active');
+    const files = Array.from(e.dataTransfer.files).filter(f => f.type.startsWith('image/'));
+    if (files.length) {
+      ingestFiles(files);
+    } else {
+      setStatus('No valid image files detected in the drop.', 'error');
+    }
+  });
+
+  // Reprocess button
+  btnReprocess.addEventListener('click', reprocessAll);
+
+  // Download All ZIP
+  btnDownloadAll.addEventListener('click', downloadAllZIP);
+
+  // ── Utility ────────────────────────────────────────────────────────────
+
+  function escHtml(str) {
+    return str
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function truncName(name, max = 22) {
+    if (name.length <= max) return name;
+    const ext  = name.lastIndexOf('.');
+    const base = ext > 0 ? name.slice(0, ext) : name;
+    const extn = ext > 0 ? name.slice(ext) : '';
+    return base.slice(0, max - extn.length - 3) + '…' + extn;
+  }
+</script>
+</body>
+</html>
